@@ -51,6 +51,33 @@ class AsyncTest extends WP_Ajax_UnitTestCase {
 		$this->assertFalse( $async->dispatch() );
 	}
 
+	public function test_handle_without_nonce_is_rejected(): void {
+		$called = false;
+		$async  = new Async(
+			function () use ( &$called ): void {
+				$called = true;
+			}
+		);
+
+		// Unmask the warnings the parent suppresses, only for the handler, so PHP 8 reports a missing nonce.
+		add_action(
+			'wp_ajax_' . $async->get_identifier(),
+			function (): void {
+				// phpcs:ignore WordPress.PHP.DevelopmentFunctions.prevent_path_disclosure_error_reporting, WordPress.PHP.DiscouragedPHPFunctions.runtime_configuration_error_reporting
+				error_reporting( error_reporting() | E_WARNING );
+			},
+			9
+		);
+
+		try {
+			$this->_handleAjax( $async->get_identifier() );
+		} catch ( WPAjaxDieStopException $exception ) {
+			$this->assertSame( '', $exception->getMessage() );
+		}
+
+		$this->assertFalse( $called );
+	}
+
 	/** @return array<string, array<int, mixed>> */
 	public function for_then_and_catch(): array {
 		return array(

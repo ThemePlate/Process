@@ -33,6 +33,36 @@ class TasksTest extends WP_UnitTestCase {
 		$this->assertSame( 10, has_filter( 'cron_schedules', array( $this->tasks, 'maybe_schedule' ) ) );
 	}
 
+	public function test_ajax_request_without_action_add_hooks(): void {
+		add_filter( 'wp_doing_ajax', '__return_true' );
+		unset( $_REQUEST['action'] );
+
+		$tasks = new Tasks( 'ajax' );
+
+		remove_filter( 'wp_doing_ajax', '__return_true' );
+
+		$this->assertSame( 10, has_action( 'init', array( $tasks, 'maybe_run' ) ) );
+		$this->assertSame( 10, has_action( 'shutdown', array( $tasks, 'execute' ) ) );
+	}
+
+	public function test_ajax_request_for_own_action_skips_hooks(): void {
+		add_filter( 'wp_doing_ajax', '__return_true' );
+
+		$_REQUEST['action'] = 'tpa_own';
+
+		$tasks = new class( 'own' ) extends Tasks {
+			public function get_identifier(): string {
+				return 'tpa_own';
+			}
+		};
+
+		remove_filter( 'wp_doing_ajax', '__return_true' );
+		unset( $_REQUEST['action'] );
+
+		$this->assertFalse( has_action( 'init', array( $tasks, 'maybe_run' ) ) );
+		$this->assertFalse( has_action( 'shutdown', array( $tasks, 'execute' ) ) );
+	}
+
 	public function test_execute_with_nothing_added(): void {
 		$this->execute_runner();
 		$this->assertSame( 0, did_filter( 'https_local_ssl_verify' ) );
