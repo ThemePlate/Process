@@ -57,6 +57,7 @@ class TasksTest extends WP_UnitTestCase {
 		};
 
 		remove_filter( 'wp_doing_ajax', '__return_true' );
+		unset( $_REQUEST['action'] );
 
 		$this->assertFalse( has_action( 'init', array( $tasks, 'maybe_run' ) ) );
 		$this->assertFalse( has_action( 'shutdown', array( $tasks, 'execute' ) ) );
