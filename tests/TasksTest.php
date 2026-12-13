@@ -15,6 +15,8 @@ class TasksTest extends WP_UnitTestCase {
 	private string $identifier;
 
 	protected function setUp(): void {
+		parent::setUp();
+
 		$this->tasks = new Tasks( 'test' );
 
 		$this->identifier = 'tpt_test';
@@ -75,9 +77,7 @@ class TasksTest extends WP_UnitTestCase {
 	}
 
 	public function test_removing_previously_added(): void {
-		$callback = function (): void {
-			microtime();
-		};
+		$callback = function (): void {};
 
 		$this->tasks->add( $callback )->remove( $callback );
 		$this->test_execute_with_nothing_added();
