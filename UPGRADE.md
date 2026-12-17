@@ -42,7 +42,8 @@
   - Assigning or unsetting one of the properties throws `Error`, and so does changing
     `$data` in place: writing, appending or unsetting a key, taking a reference to it, or
     looping over it by reference. PHPStan reports these writes too. In a report callback the
-    error leaves the `Tasks` run, and the report callbacks after it do not run.
+    error leaves the `Tasks` run: the report callbacks after it do not run, and a scheduled
+    cron event stays scheduled even when the queue is empty.
   - A subclass that redeclares one of the properties without `readonly`, as a property or
     as a promoted constructor parameter, stops with a fatal error when the class is
     declared.
