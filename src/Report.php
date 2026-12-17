@@ -10,7 +10,7 @@ namespace ThemePlate\Process;
 /**
  * @phpstan-import-type Data from Tasks
  */
-class Report {
+class Report implements \Stringable {
 
 	public const DATE_FORMAT = 'Y-m-d H:i:s';
 

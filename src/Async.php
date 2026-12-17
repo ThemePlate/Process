@@ -14,7 +14,7 @@ use Throwable;
 
 class Async {
 
-	private string $identifier;
+	private readonly string $identifier;
 	/**
 	 * @var callable
 	 */
@@ -22,7 +22,7 @@ class Async {
 	/**
 	 * @var array<int, mixed>
 	 */
-	private array $callback_args;
+	private readonly array $callback_args;
 	/**
 	 * @var ?callable
 	 */

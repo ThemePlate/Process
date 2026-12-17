@@ -54,7 +54,7 @@ class AsyncTest extends WP_Ajax_UnitTestCase {
 		try {
 			new Async( $identifier, 'time' );
 			$this->fail( 'Expected InvalidArgumentException' );
-		} catch ( InvalidArgumentException $exception ) {
+		} catch ( InvalidArgumentException ) {
 			$this->assertSame( $before, $this->ajax_hook_names() );
 		}
 	}
@@ -67,7 +67,7 @@ class AsyncTest extends WP_Ajax_UnitTestCase {
 			array_filter(
 				array_keys( $wp_filter ),
 				function ( $name ): bool {
-					return 0 === strpos( (string) $name, 'wp_ajax_' );
+					return str_starts_with( (string) $name, 'wp_ajax_' );
 				}
 			)
 		);
