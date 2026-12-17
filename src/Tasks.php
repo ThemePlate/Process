@@ -22,7 +22,7 @@ use Throwable;
 class Tasks {
 
 	private string $identifier;
-	private Async $async;
+	private readonly Async $async;
 
 	/**
 	 * @var callable[]
@@ -275,9 +275,7 @@ class Tasks {
 	 */
 	private function save( array $tasks, ?string $key = null ): void {
 
-		if ( null === $key ) {
-			$key = $this->generate_key();
-		}
+		$key ??= $this->generate_key();
 
 		update_option( $key, array_values( $tasks ), false );
 
