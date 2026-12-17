@@ -35,6 +35,17 @@ class TasksTest extends WP_UnitTestCase {
 		$this->assertSame( 10, has_filter( 'cron_schedules', array( $this->tasks, 'maybe_schedule' ) ) );
 	}
 
+	public function test_identifier_is_the_async_action_for_the_tpt_name(): void {
+		$this->assertSame( 'tpa_d1ad5eded91e541339f8976072f6d5d01b21c1580e1370d9a3674fba677f1fbc', $this->tasks->get_identifier() );
+	}
+
+	public function test_empty_identifier_is_still_accepted(): void {
+		$tasks = new Tasks( '' );
+
+		$this->assertSame( 'tpa_ed68fa80e966a393e5ae10efb5b51f652788d579aebca4ff7e5912d1393d77a3', $tasks->get_identifier() );
+		$this->assertSame( 10, has_action( 'tpt__event', array( $tasks, 'runner' ) ) );
+	}
+
 	public function test_ajax_request_without_action_add_hooks(): void {
 		add_filter( 'wp_doing_ajax', '__return_true' );
 		unset( $_REQUEST['action'] );
@@ -184,6 +195,70 @@ class TasksTest extends WP_UnitTestCase {
 		/** @var Tasks $tasks */
 		// @phpstan-ignore varTag.nativeType
 		$tasks->runner( $this->identifier );
+	}
+
+	/** @var string[] */
+	public static array $called = array();
+
+	public static function record_call( string $name ): void {
+		self::$called[] = $name;
+	}
+
+	public static function record_lock(): void {
+		self::$called[] = (string) get_transient( 'tpt_test_lock' );
+	}
+
+	public function test_stored_names_keep_the_tpt_prefix(): void {
+		self::$called = array();
+
+		add_filter( 'pre_http_request', '__return_true' );
+
+		$this->tasks
+			->add( array( self::class, 'record_lock' ) )
+			->add( 'time' )
+			->limit( 1 )
+			->every( 30 )
+			->execute();
+
+		remove_filter( 'pre_http_request', '__return_true' );
+
+		$this->assertStringStartsWith( 'tpt_test_tasks_', $this->tasks->get_queued()['key'] );
+		$this->assertArrayHasKey( 'tpt_test_interval', $this->tasks->maybe_schedule( array() ) );
+
+		$this->tasks->runner( 'tpt_test' );
+
+		$this->assertCount( 1, self::$called );
+		$this->assertMatchesRegularExpression( '/^[1-9][0-9]*$/', self::$called[0] );
+		$this->assertFalse( get_transient( 'tpt_test_lock' ) );
+		$this->assertIsInt( wp_next_scheduled( 'tpt_test_event', array( 'tpt_test' ) ) );
+
+		do_action( 'tpt_test_event', 'tpt_test' );
+
+		$this->assertFalse( $this->tasks->has_queued() );
+		$this->assertFalse( wp_next_scheduled( 'tpt_test_event', array( 'tpt_test' ) ) );
+	}
+
+	public function test_saved_batch_resumes_on_init(): void {
+		self::$called = array();
+
+		update_option(
+			'tpt_resume_tasks_1',
+			array(
+				array(
+					'callback_func' => array( self::class, 'record_call' ),
+					'callback_args' => array( 'saved' ),
+				),
+			),
+			false
+		);
+
+		$tasks = new Tasks( 'resume' );
+
+		do_action( 'init' );
+
+		$this->assertSame( array( 'saved' ), self::$called );
+		$this->assertFalse( $tasks->has_queued() );
+		$this->assertFalse( get_option( 'tpt_resume_tasks_1' ) );
 	}
 
 	public function test_empty_queued_tasks_is_deleted(): void {
