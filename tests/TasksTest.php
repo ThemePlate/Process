@@ -104,6 +104,38 @@ class TasksTest extends WP_UnitTestCase {
 		$this->expectNotToPerformAssertions();
 	}
 
+	public function test_each_report_callback_receives_the_run_report(): void {
+		$reports  = array();
+		$callback = function ( Report $report ) use ( &$reports ): void {
+			$reports[] = $report;
+		};
+
+		$before = time();
+
+		$this->tasks->add( 'strtoupper', array( 'done' ) )->report( $callback )->report( $callback );
+		$this->execute_runner();
+
+		$this->assertCount( 2, $reports );
+
+		foreach ( $reports as $report ) {
+			$this->assertSame(
+				array(
+					array(
+						'task'   => array(
+							'callback_func' => 'strtoupper',
+							'callback_args' => array( 'done' ),
+						),
+						'output' => 'DONE',
+					),
+				),
+				$report->data
+			);
+			$this->assertGreaterThanOrEqual( $before, $report->start );
+			$this->assertGreaterThanOrEqual( $report->start, $report->end );
+			$this->assertLessThanOrEqual( time(), $report->end );
+		}
+	}
+
 	/** @param mixed $output */
 	public function tasks_callback( $output ): void {
 		$this->assertInstanceOf( Report::class, $output );
