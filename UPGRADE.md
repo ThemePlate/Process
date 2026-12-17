@@ -33,6 +33,58 @@
   `tpt_`, which `Tasks` reserves. A second registration under the same identifier is not
   rejected: the first registration handles the request.
 
+#### `Report` properties are read-only
+
+- Affects: code that changes `$data`, `$start` or `$end` on a `ThemePlate\Process\Report`,
+  report callbacks included, and subclasses of `Report` that redeclare those properties or
+  set them in their own constructor.
+- If not migrated:
+  - Assigning or unsetting one of the properties throws `Error`, and so does changing
+    `$data` in place: writing, appending or unsetting a key, taking a reference to it, or
+    looping over it by reference. PHPStan reports these writes too. In a report callback the
+    error leaves the `Tasks` run, and the report callbacks after it do not run.
+  - A subclass that redeclares one of the properties without `readonly`, as a property or
+    as a promoted constructor parameter, stops with a fatal error when the class is
+    declared.
+  - A subclass constructor that sets one of the properties before or after calling
+    `parent::__construct()` throws `Error`. On PHP 8.2 and 8.3, so does one that sets them
+    without calling `parent::__construct()`.
+- Migrate: copy what you need and change the copy:
+
+  ```php
+  // 2.x
+  unset( $report->data[0] );
+  $count = count( $report->data );
+  // 3.0
+  $data = $report->data;
+  unset( $data[0] );
+  $count = count( $data );
+  ```
+
+  In a subclass, drop the redeclaration and pass the final values to
+  `parent::__construct()`:
+
+  ```php
+  // 2.x
+  class MyReport extends Report {
+  	public array $data;
+
+  	public function __construct( array $data, int $start, int $end ) {
+  		parent::__construct( $data, $start, $end );
+  		$this->data = array_values( $data );
+  	}
+  }
+  // 3.0
+  class MyReport extends Report {
+  	public function __construct( array $data, int $start, int $end ) {
+  		parent::__construct( array_values( $data ), $start, $end );
+  	}
+  }
+  ```
+
+  The constructor keeps its parameter names and types, so positional and named-argument
+  calls need no change.
+
 ### Behaviour changes
 
 #### `get_identifier()` returns a new AJAX action name

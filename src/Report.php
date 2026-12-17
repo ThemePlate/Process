@@ -12,22 +12,15 @@ namespace ThemePlate\Process;
  */
 class Report {
 
-	/** @var Data */
-	public array $data;
-	public int $start;
-	public int $end;
-
 	public const DATE_FORMAT = 'Y-m-d H:i:s';
 
 
 	/** @param Data $data */
-	public function __construct( array $data, int $start, int $end ) {
-
-		$this->data  = $data;
-		$this->start = $start;
-		$this->end   = $end;
-
-	}
+	public function __construct(
+		public readonly array $data,
+		public readonly int $start,
+		public readonly int $end
+	) {}
 
 
 	public function __toString(): string {
