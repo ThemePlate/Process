@@ -9,14 +9,11 @@
 
 namespace ThemePlate\Process;
 
+use InvalidArgumentException;
 use Throwable;
 
 class Async {
 
-	/**
-	 * @var array<string, int>
-	 */
-	private static array $storage = array();
 	private string $identifier;
 	/**
 	 * @var callable
@@ -41,37 +38,24 @@ class Async {
 	private string $error_output = '';
 
 
-	/** @param array<int, mixed> $callback_args */
-	public function __construct( callable $callback_func, array $callback_args = array() ) {
+	/**
+	 * @param string            $identifier    Unique name of the job, the same in every request that registers it
+	 * @param array<int, mixed> $callback_args
+	 *
+	 * @throws InvalidArgumentException When the identifier is empty after trimming.
+	 */
+	public function __construct( string $identifier, callable $callback_func, array $callback_args = array() ) {
 
+		if ( '' === trim( $identifier ) ) {
+			throw new InvalidArgumentException( 'Async identifier must not be empty.' );
+		}
+
+		$this->identifier    = 'tpa_' . hash( 'sha256', $identifier );
 		$this->callback_func = $callback_func;
 		$this->callback_args = $callback_args;
 
-		$this->generate_identifier();
-
 		add_action( 'wp_ajax_' . $this->identifier, array( $this, 'handle' ) );
 		add_action( 'wp_ajax_nopriv_' . $this->identifier, array( $this, 'handle' ) );
-
-	}
-
-
-	private function generate_identifier(): void {
-
-		$cb_func = print_r( $this->callback_func, true ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions
-		$cb_args = print_r( $this->callback_args, true ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions
-
-		$this->identifier = 'tpa_' . md5( $cb_func . $cb_args );
-		$base_identifier  = $this->identifier;
-
-		if ( array_key_exists( $this->identifier, self::$storage ) ) {
-			$count = self::$storage[ $this->identifier ] + 1;
-
-			$this->identifier .= '_' . $count;
-
-			self::$storage[ $base_identifier ] = $count;
-		}
-
-		self::$storage[ $this->identifier ] = 0;
 
 	}
 
@@ -87,7 +71,9 @@ class Async {
 
 		session_write_close();
 
-		if ( isset( $_REQUEST['nonce'] ) && wp_verify_nonce( $_REQUEST['nonce'], $this->identifier ) ) {
+		$nonce = $_REQUEST['nonce'] ?? '';
+
+		if ( is_string( $nonce ) && wp_verify_nonce( $nonce, $this->identifier ) ) {
 			try {
 				$this->success_output = call_user_func_array( $this->callback_func, $this->callback_args );
 			} catch ( Throwable $e ) {

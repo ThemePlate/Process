@@ -41,14 +41,14 @@ class Tasks {
 	public function __construct( string $identifier ) {
 
 		$this->identifier = 'tpt_' . $identifier;
-		$this->async      = new Async( array( $this, 'runner' ), array( $this->identifier ) );
+		$this->async      = new Async( $this->identifier, array( $this, 'runner' ), array( $this->identifier ) );
 
 		add_action( $this->identifier . '_event', array( $this, 'runner' ) );
 		// phpcs:ignore WordPress.WP.CronInterval.ChangeDetected
 		add_filter( 'cron_schedules', array( $this, 'maybe_schedule' ) );
 
 		// phpcs:ignore WordPress.Security.NonceVerification
-		if ( ! wp_doing_cron() && ( ! wp_doing_ajax() || ! isset( $_REQUEST['action'] ) || $_REQUEST['action'] !== $this->get_identifier() ) ) {
+		if ( ! wp_doing_cron() && ( ! wp_doing_ajax() || ( $_REQUEST['action'] ?? '' ) !== $this->get_identifier() ) ) {
 			add_action( 'init', array( $this, 'maybe_run' ) );
 			add_action( 'shutdown', array( $this, 'execute' ) );
 		}

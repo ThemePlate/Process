@@ -8,7 +8,7 @@ Upgrading from 2.x? See [UPGRADE.md](UPGRADE.md).
 use ThemePlate\Process\Async;
 
 // Instantiate
-$background = new Async( function() {
+$background = new Async( 'long_running_task', function() {
 	long_running_task();
 } );
 
@@ -16,10 +16,11 @@ $background = new Async( function() {
 $background->dispatch();
 ```
 
-### new Async( $callback_func, $callback_args )
+### new Async( $identifier, $callback_func, $callback_args )
 
 Execute a heavy one-off task via a non-blocking request
 
+- **$identifier** *(string)(Required)* Unique name of the job. Register the job under the same identifier in the request that dispatches it and in the request that runs it. Used exactly as given; an empty or whitespace-only identifier throws `InvalidArgumentException`. Do not start it with `tpt_`, which `Tasks` reserves. When two jobs share an identifier, the first one registered handles the request.
 - **$callback_func** *(callable)(Required)* Function to run asynchronously
 - **$callback_args** *(array)(Optional)* Parameters to pass in the callback. Default `null`
 
