@@ -6,6 +6,8 @@
 
 namespace Tests;
 
+use ErrorException;
+use RuntimeException;
 use ThemePlate\Process\Report;
 use ThemePlate\Process\Tasks;
 use WP_UnitTestCase;
@@ -308,5 +310,281 @@ class TasksTest extends WP_UnitTestCase {
 		/** @var Tasks $tasks */
 		// @phpstan-ignore varTag.nativeType
 		$tasks->runner( $this->identifier );
+	}
+
+	/**
+	 * @return string[] The E_USER_WARNING messages raised while $run ran.
+	 */
+	private function warnings_during( callable $run ): array {
+		$warnings = array();
+
+		// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_set_error_handler
+		set_error_handler(
+			static function ( int $errno, string $errstr ) use ( &$warnings ): bool {
+				$warnings[] = $errstr;
+
+				return true;
+			},
+			E_USER_WARNING
+		);
+
+		try {
+			$run();
+		} finally {
+			restore_error_handler();
+		}
+
+		return $warnings;
+	}
+
+	private function queue( Tasks $tasks ): void {
+		add_filter( 'pre_http_request', '__return_true' );
+		$tasks->execute();
+		remove_filter( 'pre_http_request', '__return_true' );
+	}
+
+	private function is_scheduled(): bool {
+		return false !== wp_next_scheduled( $this->identifier . '_event', array( $this->identifier ) );
+	}
+
+	public function test_a_throwing_report_callback_does_not_stop_the_others(): void {
+		$called  = array();
+		$reports = array();
+
+		$this->tasks
+			->add( 'strtoupper', array( 'x' ) )
+			->report(
+				function ( Report $report ) use ( &$called, &$reports ): void {
+					$called[]  = 'first';
+					$reports[] = $report;
+				}
+			)
+			->report(
+				function () use ( &$called ): void {
+					$called[] = 'second';
+
+					throw new RuntimeException( 'private detail' );
+				}
+			)
+			->report(
+				function ( Report $report ) use ( &$called, &$reports ): void {
+					$called[]  = 'third';
+					$reports[] = $report;
+				}
+			);
+
+		$this->queue( $this->tasks );
+
+		$warnings = $this->warnings_during(
+			function (): void {
+				$this->tasks->runner( $this->identifier );
+			}
+		);
+
+		$this->assertSame( array( 'first', 'second', 'third' ), $called );
+		$this->assertCount( 2, $reports );
+		$this->assertNotSame( $reports[0], $reports[1] );
+		$this->assertSame( array( 'Tasks tpt_test: a report callback threw RuntimeException' ), $warnings );
+		$this->assertStringNotContainsString( 'private detail', $warnings[0] );
+	}
+
+	public function test_each_throwing_report_callback_raises_its_own_warning(): void {
+		$called = array();
+
+		$this->tasks
+			->add( 'strtoupper', array( 'x' ) )
+			->report(
+				static function (): void {
+					throw new RuntimeException( 'report failed' );
+				}
+			)
+			->report(
+				function () use ( &$called ): void {
+					$called[] = 'after the first throw';
+				}
+			)
+			->report(
+				static function ( Report $report ): void {
+					$report->data = array(); // @phpstan-ignore property.readOnlyAssignOutOfClass
+				}
+			)
+			->report(
+				function () use ( &$called ): void {
+					$called[] = 'after the second throw';
+				}
+			);
+
+		$this->queue( $this->tasks );
+
+		$warnings = $this->warnings_during(
+			function (): void {
+				$this->tasks->runner( $this->identifier );
+			}
+		);
+
+		$this->assertSame( array( 'after the first throw', 'after the second throw' ), $called );
+		$this->assertSame(
+			array(
+				'Tasks tpt_test: a report callback threw RuntimeException',
+				'Tasks tpt_test: a report callback threw Error',
+			),
+			$warnings
+		);
+	}
+
+	public function test_work_queued_by_a_throwing_report_callback_keeps_the_event(): void {
+		$this->tasks
+			->add( 'strtoupper', array( 'x' ) )
+			->limit( 1 )
+			->every( 30 )
+			->report(
+				function (): void {
+					$this->queue( $this->tasks->add( 'strtolower', array( 'Q' ) ) );
+
+					throw new RuntimeException( 'report failed' );
+				}
+			);
+
+		$this->queue( $this->tasks );
+
+		$warnings = $this->warnings_during(
+			function (): void {
+				$this->tasks->runner( $this->identifier );
+			}
+		);
+
+		$this->assertCount( 1, $warnings );
+		$this->assertSame( 'strtolower', $this->tasks->get_queued()['tasks'][0]['callback_func'] );
+		$this->assertTrue( $this->is_scheduled() );
+	}
+
+	public function test_a_throwing_report_callback_does_not_leave_init(): void {
+		$called = array();
+
+		update_option(
+			'tpt_resume_tasks_1',
+			array(
+				array(
+					'callback_func' => 'strtoupper',
+					'callback_args' => array( 'saved' ),
+				),
+			),
+			false
+		);
+
+		$tasks = ( new Tasks( 'resume' ) )
+			->report(
+				static function (): void {
+					throw new RuntimeException( 'report failed' );
+				}
+			)
+			->report(
+				function () use ( &$called ): void {
+					$called[] = 'next';
+				}
+			);
+
+		$warnings = $this->warnings_during(
+			static function (): void {
+				do_action( 'init' );
+			}
+		);
+
+		$this->assertSame( array( 'next' ), $called );
+		$this->assertSame( array( 'Tasks tpt_resume: a report callback threw RuntimeException' ), $warnings );
+		$this->assertFalse( $tasks->has_queued() );
+	}
+
+	public function test_a_throwing_report_callback_still_unschedules_after_the_last_batch(): void {
+		$this->tasks
+			->add( 'strtoupper', array( 'x' ) )
+			->add( 'strtoupper', array( 'y' ) )
+			->limit( 1 )
+			->every( 30 )
+			->report(
+				static function (): void {
+					throw new RuntimeException( 'report failed' );
+				}
+			);
+
+		$this->queue( $this->tasks );
+
+		$first = $this->warnings_during(
+			function (): void {
+				$this->tasks->runner( $this->identifier );
+			}
+		);
+
+		$this->assertCount( 1, $first );
+		$this->assertTrue( $this->tasks->has_queued() );
+		$this->assertTrue( $this->is_scheduled() );
+
+		$last = $this->warnings_during(
+			function (): void {
+				do_action( $this->identifier . '_event', $this->identifier );
+			}
+		);
+
+		$this->assertCount( 1, $last );
+		$this->assertFalse( $this->tasks->has_queued() );
+		$this->assertFalse( $this->is_scheduled() );
+	}
+
+	public function test_a_throwing_warning_handler_does_not_stop_the_run(): void {
+		$called = array();
+
+		$this->tasks
+			->add( 'strtoupper', array( 'x' ) )
+			->limit( 1 )
+			->every( 30 )
+			->report(
+				static function (): void {
+					throw new RuntimeException( 'report failed' );
+				}
+			)
+			->report(
+				function () use ( &$called ): void {
+					$called[] = $this->is_scheduled() ? 'next, scheduled' : 'next, not scheduled';
+				}
+			);
+
+		$this->queue( $this->tasks );
+
+		// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_set_error_handler
+		set_error_handler(
+			static function () use ( &$called ): never {
+				$called[] = 'handler';
+
+				throw new ErrorException( 'warning converted by the handler' );
+			},
+			E_USER_WARNING
+		);
+
+		try {
+			$this->tasks->runner( $this->identifier );
+		} finally {
+			restore_error_handler();
+		}
+
+		$this->assertSame( array( 'handler', 'next, scheduled' ), $called );
+		$this->assertFalse( $this->tasks->has_queued() );
+		$this->assertFalse( $this->is_scheduled() );
+	}
+
+	public function test_an_event_with_nothing_queued_is_unscheduled_unless_a_run_holds_the_lock(): void {
+		$this->tasks->limit( 1 )->every( 30 );
+
+		wp_schedule_event( time() + 30, $this->identifier . '_interval', $this->identifier . '_event', array( $this->identifier ) );
+		set_transient( $this->identifier . '_lock', time() );
+
+		do_action( $this->identifier . '_event', $this->identifier );
+
+		$this->assertTrue( $this->is_scheduled() );
+
+		delete_transient( $this->identifier . '_lock' );
+
+		do_action( $this->identifier . '_event', $this->identifier );
+
+		$this->assertFalse( $this->is_scheduled() );
 	}
 }

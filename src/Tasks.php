@@ -80,7 +80,12 @@ class Tasks {
 
 		$this->identifier = $identifier;
 
-		if ( $this->is_running() || ! $this->has_queued() ) {
+		if ( $this->is_running() ) {
+			return;
+		}
+
+		if ( ! $this->has_queued() ) {
+			$this->unschedule();
 			return;
 		}
 
@@ -358,7 +363,15 @@ class Tasks {
 	private function reporter( array $done ): void {
 
 		foreach ( $this->report_callback as $report_callback ) {
-			$report_callback( new Report( $done, $this->start, $this->end ) );
+			try {
+				$report_callback( new Report( $done, $this->start, $this->end ) );
+			} catch ( Throwable $e ) {
+				try {
+					// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_trigger_error, WordPress.Security.EscapeOutput.OutputNotEscaped
+					trigger_error( sprintf( 'Tasks %s: a report callback threw %s', $this->identifier, $e::class ), E_USER_WARNING );
+				} catch ( Throwable ) { // phpcs:ignore Generic.CodeAnalysis.EmptyStatement.DetectedCatch -- an error handler that throws on the warning must not stop the remaining callbacks.
+				}
+			}
 		}
 
 	}

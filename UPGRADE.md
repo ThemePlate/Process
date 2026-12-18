@@ -42,8 +42,9 @@
   - Assigning or unsetting one of the properties throws `Error`, and so does changing
     `$data` in place: writing, appending or unsetting a key, taking a reference to it, or
     looping over it by reference. PHPStan reports all but the loop. In a report callback the
-    error leaves the `Tasks` run: the report callbacks after it do not run, and a scheduled
-    cron event stays scheduled even when the queue is empty.
+    `Error` is caught: `Tasks` raises an `E_USER_WARNING`, the report callbacks after it still
+    run, and the cron event is unscheduled when nothing is queued (see "Report callbacks that
+    throw no longer stop the `Tasks` run" below).
   - A subclass that redeclares one of the properties without `readonly`, as a property or
     as a promoted constructor parameter, stops with a fatal error when the class is
     declared.
@@ -103,3 +104,26 @@
   scheduled cron event runs them, or, when no event is scheduled and no run holds the
   lock, the next `init` does. A standalone `Async` dispatch sent during the deploy is not
   stored anywhere and can be lost.
+
+#### Report callbacks that throw no longer stop the `Tasks` run
+
+- Affects: `Tasks` report callbacks that throw, and code that expects their error to leave
+  `runner()` or the request that ran it (an `init` page load, the cron request).
+- If not migrated: nothing fails. Any Throwable from a report callback is caught, and
+  `runner()` returns normally. `Tasks` raises an `E_USER_WARNING` instead, naming the `Tasks`
+  identifier and the Throwable's class but not its message, for example
+  `Tasks tpt_my_day: a report callback threw RuntimeException`. Whether the warning reaches a
+  log depends on the site's PHP error settings. The report callbacks after it still run.
+  After them, the cron event is unscheduled when nothing is queued, and `runner()` called
+  with nothing queued and no run holding the lock removes the event.
+- Migrate: where the error or its message matters, catch it inside the callback:
+
+  ```php
+  $tasks->report( function ( Report $report ): void {
+  	try {
+  		my_send_report( $report );
+  	} catch ( Throwable $e ) {
+  		my_log( $e->getMessage() );
+  	}
+  } );
+  ```
