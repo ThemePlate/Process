@@ -43,8 +43,7 @@
     `$data` in place: writing, appending or unsetting a key, taking a reference to it, or
     looping over it by reference. PHPStan reports all but the loop. In a report callback the
     `Error` is caught: `Tasks` raises an `E_USER_WARNING`, the report callbacks after it still
-    run, and the cron event is unscheduled when nothing is queued (see "Report callbacks that
-    throw no longer stop the `Tasks` run" below).
+    run, and the cron event is unscheduled when nothing is queued.
   - A subclass that redeclares one of the properties without `readonly`, as a property or
     as a promoted constructor parameter, stops with a fatal error when the class is
     declared.

@@ -337,7 +337,18 @@ class TasksTest extends WP_UnitTestCase {
 		return $warnings;
 	}
 
-	private function queue( Tasks $tasks ): void {
+	/**
+	 * @return string[] The E_USER_WARNING messages raised while the runner ran.
+	 */
+	private function runner_warnings(): array {
+		return $this->warnings_during(
+			function (): void {
+				$this->tasks->runner( $this->identifier );
+			}
+		);
+	}
+
+	private function execute_without_request( Tasks $tasks ): void {
 		add_filter( 'pre_http_request', '__return_true' );
 		$tasks->execute();
 		remove_filter( 'pre_http_request', '__return_true' );
@@ -373,13 +384,9 @@ class TasksTest extends WP_UnitTestCase {
 				}
 			);
 
-		$this->queue( $this->tasks );
+		$this->execute_without_request( $this->tasks );
 
-		$warnings = $this->warnings_during(
-			function (): void {
-				$this->tasks->runner( $this->identifier );
-			}
-		);
+		$warnings = $this->runner_warnings();
 
 		$this->assertSame( array( 'first', 'second', 'third' ), $called );
 		$this->assertCount( 2, $reports );
@@ -414,13 +421,9 @@ class TasksTest extends WP_UnitTestCase {
 				}
 			);
 
-		$this->queue( $this->tasks );
+		$this->execute_without_request( $this->tasks );
 
-		$warnings = $this->warnings_during(
-			function (): void {
-				$this->tasks->runner( $this->identifier );
-			}
-		);
+		$warnings = $this->runner_warnings();
 
 		$this->assertSame( array( 'after the first throw', 'after the second throw' ), $called );
 		$this->assertSame(
@@ -439,19 +442,15 @@ class TasksTest extends WP_UnitTestCase {
 			->every( 30 )
 			->report(
 				function (): void {
-					$this->queue( $this->tasks->add( 'strtolower', array( 'Q' ) ) );
+					$this->execute_without_request( $this->tasks->add( 'strtolower', array( 'Q' ) ) );
 
 					throw new RuntimeException( 'report failed' );
 				}
 			);
 
-		$this->queue( $this->tasks );
+		$this->execute_without_request( $this->tasks );
 
-		$warnings = $this->warnings_during(
-			function (): void {
-				$this->tasks->runner( $this->identifier );
-			}
-		);
+		$warnings = $this->runner_warnings();
 
 		$this->assertCount( 1, $warnings );
 		$this->assertSame( 'strtolower', $this->tasks->get_queued()['tasks'][0]['callback_func'] );
@@ -507,13 +506,9 @@ class TasksTest extends WP_UnitTestCase {
 				}
 			);
 
-		$this->queue( $this->tasks );
+		$this->execute_without_request( $this->tasks );
 
-		$first = $this->warnings_during(
-			function (): void {
-				$this->tasks->runner( $this->identifier );
-			}
-		);
+		$first = $this->runner_warnings();
 
 		$this->assertCount( 1, $first );
 		$this->assertTrue( $this->tasks->has_queued() );
@@ -548,7 +543,7 @@ class TasksTest extends WP_UnitTestCase {
 				}
 			);
 
-		$this->queue( $this->tasks );
+		$this->execute_without_request( $this->tasks );
 
 		// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_set_error_handler
 		set_error_handler(
